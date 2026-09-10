@@ -1,0 +1,21 @@
+## Store every text file with LF, and check it out with LF on every platform.
+##
+## Without this the line endings follow whoever cloned the repository, and
+## R CMD check inspects the endings of C/C++ sources. The authors' working copies
+## are CRLF, so leaving it to core.autocrlf would put CRLF in the repository.
+* text=auto eol=lf
+
+*.R    text eol=lf
+*.Rd   text eol=lf
+*.cpp  text eol=lf
+*.h    text eol=lf
+*.md   text eol=lf
+
+## no line-ending translation for these
+*.pdf  binary
+*.rds  binary
+*.png  binary
+*.jpg  binary
+*.shp  binary
+*.shx  binary
+*.dbf  binary

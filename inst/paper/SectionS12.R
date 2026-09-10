@@ -1,0 +1,459 @@
+# ----------
+## Paper: Structural grouping of extreme value models via graph fused lasso
+## Topic: Simulation in Section S1.2 of Supplementary file
+## Objective: Results: MSE of shape parameter and confidence interval of return level
+## Results：
+# 1. Figure 3 in Section S1.2 (maked by pdf function of R)
+# 2. Figure 4 in Section S1.2 (maked by pdf function of R)
+##R version: R version 4.5.0
+##R tools version: Rtools4.5
+##----------
+## SimulationS12 has the following arguments.
+# n: sample size
+# Monte: Iteration time in Monte Carlo simulation
+# SEED: seed value for simulation
+# rho: cross-cluster dependence of the generated data. The reported settings
+#      are rho = 0, 0.5 and 0.9; 0.9 is the default.
+#
+library(extremeGFL)
+suppressPackageStartupMessages({
+  library(ggplot2); library(data.table); library(patchwork)
+})
+
+
+## ---------------------------------------------------------------------------
+## One Monte-Carlo replicate.
+##
+## Factored out of the loop so that the replicates can be run in parallel. It is
+## defined at the top level on purpose: its environment is then the global one,
+## so sending it to a worker does not drag the caller's frame (which holds the
+## cluster object itself) along with it.
+##
+## Each replicate is seeded individually from SEED, so the result does NOT depend
+## on how many cores are used -- cores = 1 and cores = 24 give the same numbers.
+## Note that this changes the random stream relative to the earlier sequential
+## version, which drew every replicate from one continuing stream.
+## ---------------------------------------------------------------------------
+S12_one_rep <- function(seed, n, J, gamma, sigma, rho, period,
+                       weight_prob = 0.96, weight_prob_min = 0.50, scad_a = 3.7)
+{
+set.seed(seed)
+
+
+#Generation of data (Rcpp code)
+simu <- simu_data(n,gamma,sigma,rho=rho,period=period)
+
+## The raw, UNSORTED matrix keeps the time alignment across clusters, which the
+## dependence-robust variance below needs. Sorting is only for the GPD fit, which
+## does not care about the order.
+DataTime <- simu$Data
+
+#function "sim_data" generates fully GPD samples
+#threshold equals zero
+
+threshold <- rep(0,J)
+
+#
+Data <- apply(simu$Data, 2, sort,decreasing=TRUE)
+X <- as.list(as.data.frame(Data))
+n0 <- lengths(X)
+
+rl <- simu$rl #true return level with period
+
+##Cluster-wise estimator (Rcpp code)
+marginal <- gpd_cluster(X)
+gamma_ini <- marginal[,1] #cluster-wise estimator of shape parameter
+sigma_ini <- marginal[,4] #cluster-wise estimator of scale parameter
+
+#Homogeneity graph (Rcpp code)
+edge_H <-  homogeneity_edge(gamma_ini)
+edge_H <- edge_H[order(edge_H[, 3]), ]
+edge_mat <- edge_H[1:2000,c(1,2)]
+
+
+#Proposed Graph Fused Lasso (Rcpp code)
+## lambda is on the scale of the unnormalised negative log-likelihood; see Section5.R.
+## NOTE: this section uses the homogeneity graph, whose degree distribution differs
+## from the chain graph, so the grid may need recalibrating here.
+fit <- bic.extremeGFL(X=X,gamma_ini,sigma_ini,edge_mat,gamma_ini,lambda_num=10,
+                      ## both ends of the grid are quantiles of the pilot
+                      ## differences; settled on 100 replicates of Section 5
+                      ## (_scratch/refit/M100_2026-09-08.md)
+                      weight_prob=weight_prob, weight_prob_min=weight_prob_min,
+                      scad_a=scad_a,
+                      ## the raw, time-aligned matrix: the effective-df BIC needs it
+                      Dat=DataTime)
+
+#Estimator of shape and scale parameter by Graph Fused Lasso
+gamma_est <- fit$Best$shape
+sigma_est <- fit$Best$scale
+
+#New cluster by Graph Fused Lasso
+Group <- fit$Best$Group
+
+Group_num <- length(Group)
+group <- matrix(0,J,3)
+colnames(group) <- c("RL","lower","upper")
+
+#Estimated return level and condidence interval by Graph Fused Lasso 
+h <- 1e-06
+ex_rate <- n0/n
+for(j in 1:Group_num)
+{
+A <- Group[[j]]
+
+## Dependence-robust (sandwich / Godambe) sample size for the pooled shape.
+## gpd_neff_group builds the full sandwich over (gamma, sigma_1, ..., sigma_m) of
+## the group, so it accounts both for the dependence between clusters sharing a
+## group and for the fact that the scale parameters are estimated. Only the SHAPE
+## term needs this: each sigma_j is estimated from cluster j alone, so its own
+## variance is unaffected. A cluster on its own pools nothing and keeps the
+## model-based sample size.
+## The same sandwich also gives Cov(gamma_hat, sigma_hat_j), which is not zero
+## under dependence even though the parameterisation is orthogonal; see the
+## comment in Section5.R.
+if(length(A) == 1){
+ nA_eff <- n0[A]
+ cov_gs <- 0
+}else{
+ sw <- gpd_sandwich_group(DataTime, A, gamma_est[A][1], sigma_est[A])
+ nA_eff <- sw$n_eff
+ cov_gs <- sw$cov_gs
+}
+if(max(abs(gamma_est[A]))>1e-6){
+RL <- threshold[A] +sigma_est[A]/(gamma_est[A]*(gamma_est[A]+1))*((period*ex_rate[A])^(gamma_est[A])-1)
+
+#Delta method for shape
+RL_gamma_plus  <- threshold[A] + sigma_est[A]/( (gamma_est[A]+h)*(gamma_est[A]+h+1) ) * ((period*ex_rate[A])^(gamma_est[A]+h)-1)
+RL_gamma_minus <- threshold[A] + sigma_est[A]/( (gamma_est[A]-h)*(gamma_est[A]-h+1) ) * ((period*ex_rate[A])^(gamma_est[A]-h)-1)
+R_gammaA <- (RL_gamma_plus - RL_gamma_minus) / (2 * h)
+
+#Delta method for scale
+R_sigA <-  1/(gamma_est[A]*(gamma_est[A]+1))*((period*ex_rate[A])^(gamma_est[A])-1)
+
+#Delta method for excess
+RL_w_plus <- threshold[A]+sigma_est[A]/(gamma_est[A]*(gamma_est[A]+1))*((period*(ex_rate[A]+h))^(gamma_est[A])-1)
+RL_w_minus <- threshold[A]+sigma_est[A]/(gamma_est[A]*(gamma_est[A]+1))*((period*(ex_rate[A]-h))^(gamma_est[A])-1)
+R_wA <- (RL_w_plus-RL_w_minus)/(2*h)
+
+R_sdA <- abs(R_gammaA)^2*(gamma_est[A]+1)^2/nA_eff+sigma_est[A]^2*abs(R_sigA)^2*max((2*gamma_est[A]+1),1e-03)/n0[A]+abs(R_wA)^2*ex_rate[A]*(1-ex_rate[A])/n
+## the covariance term of the delta method; see Section5.R
+R_sdA <- pmax(R_sdA + 2*R_gammaA*R_sigA*cov_gs, 1e-12)
+}else{
+RL <- sigma_est[A]*log(period*ex_rate[A])
+R_sigA <- log(period*ex_rate[A])
+R_wA <- sigma_est[A]/ex_rate[A]
+
+R_sdA <- sigma_est[A]^2*abs(R_sigA)^2*max((2*gamma_est[A]+1),1e-03)/n0[A]+abs(R_wA)^2*ex_rate[A]*(1-ex_rate[A])/n
+
+}
+
+lower <- RL - qnorm(0.975)*sqrt(R_sdA)
+upper <- RL + qnorm(0.975)*sqrt(R_sdA)
+
+
+group[A,1] <- RL
+group[A,2] <- lower
+group[A,3] <- upper
+}
+
+result <- matrix(NA,J,12) #array for result in each MonteCarlo iteration
+
+#Cluster-wise and Graph fused lasso estimator
+result[,1] <- gamma_ini
+result[,2] <- gamma_est
+
+#MSE of cluster-wise and graph fused lasso estimator
+result[,3] <- abs(gamma_ini-gamma)^2 
+result[,4] <- abs(gamma_est-gamma)^2
+
+#Coverage of Confidence Interval of Return Level
+result[,5] <- ifelse((marginal[,6] < rl) & (marginal[,7] > rl),1,0)
+result[,6] <- ifelse((group[,2] < rl) & (group[,3] > rl),1,0)
+
+#Ratio of length of Confidence Interval
+result[,7] <- abs(group[,3] -group[,2])/abs(marginal[,7] -marginal[,6])
+
+#Convergence diagnostics for this replicate
+## The ADMM has three ways out: Boyd's two-residual test, the grouping rule, or
+## the iteration cap. Only the last is a problem, and only if it happens at the
+## lambda the criterion goes on to select -- at any other lambda it cannot affect
+## the reported estimate. Recording both makes that checkable after the fact
+## instead of leaving a bare "N of the 10 lambda values" warning that parallel
+## workers do not even relay back.
+## These are per-replicate scalars, repeated down the column so that result_final
+## stays rectangular. The analysis and figure code reads columns 1-7 only.
+result[,8] <- sum(fit$All$stopped_by == 0)
+result[,9] <- as.numeric(fit$All$stopped_by[fit$Best$opt] == 0)
+
+## grid position of the selection, the number of groups, and whether the
+## partition fused across a sign change of gamma; see Section5.R
+result[,10] <- fit$Best$opt
+result[,11] <- Group_num
+result[,12] <- sum(vapply(Group,
+                          function(A) length(unique(sign(gamma[A]))) > 1,
+                          logical(1)))
+
+result
+}
+
+## Main objective funcition
+SimulationSectionS12 <- function(n=120,Monte=1000,SEED=1,rho=0.9,cores=1,
+                               weight_prob=0.96,weight_prob_min=0.50,scad_a=3.7)
+{
+set.seed(SEED)
+
+#Number of cluster in Simulation
+J <- 1100
+
+#True shape and scale parameter in Simulation
+## The design of 2026-09-08, shared with Section 5. The monotone staircase used
+## before had every step equal to 0.05, half the pilot error sd, so the SCAD
+## screening variable |gamma~_j - gamma~_k| carried no information about the
+## boundaries and the penalty acted as a plain fused lasso. Block 7 is 0.05 so
+## that one boundary is a large jump that does NOT change the sign of gamma.
+## See _scratch/DESIGN_2026-09-08.md and _scratch/refit/M100_2026-09-08.md.
+gamma_true <- c(0.30, 0.25, 0.20, -0.20, -0.15, 0.32, 0.05, -0.18, -0.13, -0.08, 0.35)
+Sig_pos <- seq(40,20,length=5)
+Sig_zero <- 30
+Sig_neg <- seq(40,20,length=5)
+
+gamma <- numeric(J) #true shape parameter
+sigma <- numeric(J) #true scale parameter
+
+for(j in 1:J)
+{
+k <- ceiling(j/100)
+h <- (( (j - 1) %% 100 ) %/% 20 ) + 1
+gamma[j] <- gamma_true[k]
+if(gamma[j]> 1e-05){sigma[j] <- Sig_pos[h]}
+if(gamma[j]< -(1e-05)){sigma[j] <- Sig_neg[h]}
+if(abs(gamma[j]) < 1e-05)
+{
+gamma[j] <- 0
+sigma[j] <- Sig_zero
+}
+}
+
+# True period for return level
+period <- 2*n
+
+
+
+## Per-replicate seeds, drawn once from SEED. The design above consumes no
+## randomness, so this is the same as drawing them immediately after set.seed.
+seeds <- sample.int(.Machine$integer.max, Monte)
+
+if (cores <= 1) {
+
+ reps <- vector("list", Monte)
+ for (m in 1:Monte) {
+  cat("Monte", m, "/", Monte, "  ", format(Sys.time(), "%H:%M:%S"), "
+")
+  reps[[m]] <- S12_one_rep(seeds[m], n, J, gamma, sigma, rho, period,
+                          weight_prob, weight_prob_min, scad_a)
+  if (m %% 50 == 0) gc()
+ }
+
+} else {
+
+ ## Each worker needs its OWN build directory: sourceCpp() writes a fresh shared
+ ## library every session, and several workers writing into one temp directory
+ ## collide. TMPDIR is honoured when set, which on Windows it has to be -- see
+ ## the note on long paths in README.txt.
+ cl <- parallel::makeCluster(cores, outfile = "")
+ on.exit(parallel::stopCluster(cl), add = TRUE)
+ wd <- getwd()
+ parallel::clusterExport(cl, "wd", envir = environment())
+ parallel::clusterEvalQ(cl, {
+  setwd(wd)
+  base <- Sys.getenv("TMPDIR"); if (!nzchar(base)) base <- tempdir()
+  td <- file.path(base, paste0("gflw", Sys.getpid()))
+  dir.create(td, showWarnings = FALSE, recursive = TRUE)
+  Sys.setenv(TMPDIR = td, TMP = td, TEMP = td)
+  library(extremeGFL)
+  NULL
+ })
+
+ ## Load balancing is not optional: replicate times differ by a factor of about
+ ## seven, so a static split leaves one worker holding all the slow datasets.
+ reps <- parallel::clusterApplyLB(cl, seeds, S12_one_rep,
+                                  n = n, J = J, gamma = gamma, sigma = sigma,
+                                  rho = rho, period = period,
+                                  weight_prob = weight_prob,
+                                  weight_prob_min = weight_prob_min,
+                                  scad_a = scad_a)
+}
+
+result_final <- array(NA, dim = c(J, 12, Monte))
+for (m in 1:Monte) result_final[,,m] <- reps[[m]]
+
+
+### Figure Making
+### Figure 3 of Supplemenrty file (Section S1.2)
+### Overall behavior and MSE of shape parameter
+
+
+saveRDS(result_final, file = "Simulation_S12.rds") #save as rds
+#Simulation <- readRDS("Simulation_S12.rds") #load from rds
+Simulation <- result_final
+
+BoxRes <- matrix(0,J,8)
+colnames(BoxRes) <- c(
+"ID",
+"true",
+"CW0.05",
+"CW0.5",
+"CW0.95",
+"GFL0.05",
+"GFL0.5",
+"GFL0.95"
+)
+
+BoxRes[,1] <- 1:J
+BoxRes[,2] <- gamma
+for(j in 1:J)
+{
+BoxRes[j,c(3,4,5)] <- quantile(Simulation[j,1,],probs=c(0.05,0.5,0.95))
+BoxRes[j,c(6,7,8)] <- quantile(Simulation[j,2,],probs=c(0.05,0.5,0.95))
+}
+
+BoxRes <- data.frame(BoxRes)
+colnames(BoxRes) <- c("id","true","cw_low","cw_med","cw_up","gr_low","gr_med","gr_up")
+
+g1 <- ggplot(data=BoxRes)+
+  geom_line(aes(x=id, y=cw_med, color="cluster-wise"))+
+  geom_line(aes(x=id, y=cw_low, color="cluster-wise"), linetype=2)+
+  geom_line(aes(x=id, y=cw_up, color="cluster-wise"), linetype=2)+
+  geom_line(aes(x=id, y=gr_med, color="proposed"))+
+  geom_line(aes(x=id, y=gr_low, color="proposed"), linetype=2)+
+  geom_line(aes(x=id, y=gr_up, color="proposed"), linetype=2)+
+  geom_line(aes(x=id, y=true, color="true"))+
+  xlab("ID of Cluster")+
+  ylab("Shape parameter")+
+  ggtitle("Estimator of shape parameter")+
+  theme_bw()+
+  ylim(-0.5, 0.6)+
+  scale_color_manual(
+    name = NULL,
+    values = c("cluster-wise" = "black", "proposed" = "red", "true" = "blue"),
+    breaks = c("cluster-wise", "proposed", "true")
+  ) +
+  theme(
+    plot.title = element_text(size = 25, face = "bold"),  
+    axis.title = element_text(size = 20),
+    axis.title.x = element_text(size = 20), 
+    axis.title.y = element_text(size = 20), 
+    axis.text = element_text(size = 12),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 12),
+    legend.position = "inside",             
+    legend.position.inside = c(1, 1), #top-right
+    legend.justification = c(1, 1),
+    legend.background = element_rect(fill = "white", color = "black"),
+    legend.margin = margin(6, 6, 6, 6)
+  )
+
+
+##MSE
+## columns 3 and 4 already hold the squared errors |gamma_hat - gamma|^2,
+## so they must not be squared again here.
+MSE_CW<- rowMeans(Simulation[,3,])
+MSE_GFL <- rowMeans(Simulation[,4,])
+
+MSE <- data.table(
+ID=1:J,
+ratio=MSE_GFL/MSE_CW
+)
+
+g2 <- ggplot(data=MSE)+
+geom_point(aes(x=ID,y=ratio))+
+  geom_hline(yintercept = 1)+
+  xlab("ID of Cluster")+
+  ylab("Ratio of MSE")+
+  ggtitle("Ratio of MSE")+
+  theme_bw()+
+ylim(min(MSE$ratio), max(MSE$ratio,1))+
+theme(
+    plot.title = element_text(size = 25, face = "bold"),  
+    axis.title = element_text(size = 20),
+    axis.title.x = element_text(size = 20), 
+    axis.title.y = element_text(size = 20), 
+    axis.text = element_text(size = 12),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 12)
+  )
+
+pdf("SupFigure3.pdf",width = 15, height = 6)
+print(g1 | g2)
+dev.off()
+
+### Figure 4 of Supplemenrty file (Section S1.2)
+### Coverage Probability of Confidence Interval of Return Level
+### Ratio of length of Confidence Interval
+
+#Coverage Probability of Confidence Interval from Cluster-wise and Graph fused lasso estimator
+coverage_CW <-  rowMeans(Simulation[,5,], na.rm = TRUE)
+coverage_GFL <- rowMeans(Simulation[,6,], na.rm = TRUE)
+coverage_rl <- data.frame(ID=1:1100,CW=coverage_CW, GFL=coverage_GFL)
+
+g3 <- ggplot(data=coverage_rl)+
+geom_point(aes(x=ID,y=CW))+
+geom_point(aes(x=ID,y=GFL),col=2)+
+ylim(min(coverage_rl$CW, coverage_rl$GFL),
+max(coverage_rl$CW, coverage_rl$GFL,0.95))+
+ xlab("ID of cluster")+
+ ylab("Coverage Probability")+
+ggtitle("Coverage Probability of CI")+
+  theme_bw()+
+geom_hline(yintercept=0.95,linetype=2)+
+theme(
+    plot.title = element_text(size = 25, face = "bold"),  
+    axis.title = element_text(size = 20),
+    axis.title.x = element_text(size = 20), 
+    axis.title.y = element_text(size = 20), 
+    axis.text = element_text(size = 14),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 14)
+  )
+
+
+#Ratio of length of confidence interval
+
+len <- rowMeans(Simulation[,7,],na.rm=TRUE)
+lenCI =data.frame(ID=1:1100, len=len) 
+
+g4 <- ggplot(data=lenCI)+
+geom_point(aes(x=ID,y=len))+
+ ylim(min(lenCI$len),max(lenCI$len,1))+
+ xlab("ID of cluster")+
+ ylab("Ratio of length of CI")+
+  theme_bw()+
+ggtitle("Ratio of Length of CI")+
+geom_hline(yintercept=1,linetype=2)+
+theme(
+    plot.title = element_text(size = 25, face = "bold"),  
+    axis.title = element_text(size = 20),
+    axis.title.x = element_text(size = 20), 
+    axis.title.y = element_text(size = 20), 
+    axis.text = element_text(size = 14),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 14)
+  )
+
+pdf("SupFigure4.pdf",width = 15, height = 6)
+print(g3 | g4)
+dev.off()
+
+dev.new()
+print(g1|g2)
+dev.new()
+print(g3|g4)
+
+}
+
+##demo
+##SimulationSectionS12(n=120,Monte=100,SEED=1)
+
+
+

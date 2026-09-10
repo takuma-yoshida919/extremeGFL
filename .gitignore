@@ -1,0 +1,31 @@
+## R build and check artefacts
+*.o
+*.so
+*.dll
+*.dylib
+src/*.o
+src/*.so
+src/*.dll
+extremeGFL.Rcheck/
+*.tar.gz
+.Rhistory
+.RData
+.Rproj.user/
+*.Rproj
+
+## output of the scripts in inst/paper
+*.pdf
+*.rds
+Rplots*.pdf
+figures_*/
+
+## the data the application needs, which is NOT redistributed here.
+## See the README for what these files have to contain.
+dataset.csv
+location.csv
+TailDep.csv
+*.shp
+*.shx
+*.dbf
+*.prj
+*.cpg

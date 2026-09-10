@@ -1,0 +1,26 @@
+Package: extremeGFL
+Type: Package
+Title: Structural Grouping of Extreme Value Models via Graph Fused Lasso
+Version: 1.0.0
+Authors@R: c(
+    person("Takuma", "Yoshida", email = "takuma-yoshida@biwako.shiga-u.ac.jp",
+           role = c("aut", "cre")),
+    person("Koki", "Momoki", role = "aut"),
+    person("Shuichi", "Kawano", role = "aut"))
+Description: Fits a generalized Pareto distribution to each of many clusters and
+    pools the shape parameters of clusters that a graph declares to be
+    neighbours, by a fused lasso penalty with SCAD weights solved by ADMM. The
+    selected partition is refitted without the penalty, the tuning parameter is
+    chosen by an information criterion built on an effective sample size, and
+    the return level of every group is returned with a confidence interval whose
+    variance is of sandwich form, so that dependence between the clusters of a
+    group is accounted for. Implements the method of Yoshida, Momoki and Kawano
+    (2026).
+License: GPL (>= 3)
+Encoding: UTF-8
+Depends: R (>= 4.0.0)
+Imports: Rcpp, igraph, stats
+LinkingTo: Rcpp, RcppArmadillo
+Suggests: ggplot2, patchwork, data.table, knitr
+URL: https://github.com/takuma-yoshida919/extremeGFL
+BugReports: https://github.com/takuma-yoshida919/extremeGFL/issues

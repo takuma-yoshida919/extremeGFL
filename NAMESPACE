@@ -1,0 +1,30 @@
+useDynLib(extremeGFL, .registration = TRUE)
+importFrom(Rcpp, sourceCpp)
+importFrom(stats, median, qnorm, quantile, runif, sd)
+importFrom(igraph, components, make_empty_graph, add_edges, groups)
+
+## the three calls a user of the method needs
+export(extremeGFL_data)
+export(extremeGFL_fit)
+export(extremeGFL_return_level)
+
+## the estimator underneath, for a caller who wants one lambda or one path
+export(extremeGFL)
+export(bic.extremeGFL)
+export(extremeGFL_lambda_max)
+
+## the cluster-wise benchmark and the pieces the paper's scripts use
+export(gpd_cluster)
+export(gpd_cluster_opt)
+export(gpd_logL)
+export(gpd_sandwich_group)
+export(gpd_neff_group)
+export(gpd_refit_groups)
+export(scad_weight)
+export(homogeneity_edge)
+
+## the data generator of the simulation study
+export(simu_data)
+export(simu_data2)
+export(uniform_cor)
+export(mixed_gpd)
