@@ -36,7 +36,7 @@ suppressPackageStartupMessages({
 ## version, which drew every replicate from one continuing stream.
 ## ---------------------------------------------------------------------------
 S13_one_rep <- function(seed, n, J, gamma, sigma, rho, period, edge_mat,
-                       weight_prob = 0.96, weight_prob_min = 0.50, scad_a = 3.7)
+                       weight_prob = 0.96, weight_prob_min = 0.01, scad_a = 3.7)
 {
 set.seed(seed)
 
@@ -199,8 +199,18 @@ result
 }
 
 ## Main objective funcition
+## The lower end of the lambda grid is 0.01 here and 0.50 in the other three
+## settings. With 0.50 the criterion selects the FIRST of the ten grid points in
+## this setting, so the grid, and not the criterion, is what fixes the amount of
+## fusing; 0.01 puts the selected value at an interior point (8 of 10 on the two
+## seeds measured) and gives both a better MSE ratio (0.200 against 0.278) and a
+## coverage at or above the cluster-wise one. The exceedance counts n_j vary here
+## because the threshold is fixed, which changes the scale of the pilot
+## differences the quantiles of the grid are taken from; the other three settings
+## have a common n_j and do not need the wider grid.
+## See _scratch/refit/SUPPLEMENTARY_2026-09-08.md.
 SimulationSectionS13 <- function(n=2400,Monte=1000,SEED=1,rho=0.9,cores=1,
-                               weight_prob=0.96,weight_prob_min=0.50,scad_a=3.7)
+                               weight_prob=0.96,weight_prob_min=0.01,scad_a=3.7)
 {
 set.seed(SEED)
 
@@ -309,9 +319,19 @@ for (m in 1:Monte) result_final[,,m] <- reps[[m]]
 
 
 saveRDS(result_final, file = "Simulation_S13.rds") #save as rds
-#Simulation <- readRDS("Simulation_S13.rds") #load from rds
-Simulation <- result_final
 
+## The figures are drawn by a function of their own so that they can be redrawn
+## from the saved array without running the simulation again.
+S13_figures(result_final, gamma, J)
+
+}
+
+
+## ---------------------------------------------------------------------------
+## Figures 5 and 6 of Supplement S1.3, from a J x 12 x Monte array.
+## ---------------------------------------------------------------------------
+S13_figures <- function(Simulation, gamma, J = dim(Simulation)[1])
+{
 BoxRes <- matrix(0,J,8)
 colnames(BoxRes) <- c(
 "ID",
@@ -435,11 +455,17 @@ theme(
 #Ratio of length of confidence interval
 
 len <- rowMeans(Simulation[,7,],na.rm=TRUE)
-lenCI =data.frame(ID=1:1100, len=len) 
+lenCI =data.frame(ID=1:J, len=len)
+
+## The view is clipped; see the note in Section5.R.
+ytop <- max(1.1, quantile(lenCI$len, 0.99, names = FALSE))
+off  <- sum(lenCI$len > ytop)
+if (off > 0) cat(sprintf("SupFigure6, right panel: %d of %d clusters above %.2f (max %.4g)\n",
+                         off, J, ytop, max(lenCI$len)))
 
 g4 <- ggplot(data=lenCI)+
 geom_point(aes(x=ID,y=len))+
- ylim(min(lenCI$len),max(lenCI$len))+
+ coord_cartesian(ylim=c(min(lenCI$len), ytop))+
  xlab("ID of cluster")+
  ylab("Ratio of length of CI")+
   theme_bw()+

@@ -55,6 +55,19 @@ static inline double logdens_gs(double y, double g, double s){
   return std::log(g + 1.0) - std::log(s) - (1.0 / g + 1.0) * std::log(z);
 }
 
+// log-likelihood of one cluster at (g, s); -Inf if any observation falls outside
+// the support, so that an infeasible scale can never win a comparison
+static inline double cluster_loglik(const NumericVector& xj, double g, double s){
+  if (!R_finite(s) || s <= 0.0) return R_NegInf;
+  double out = 0.0;
+  for (int i = 0; i < xj.size(); ++i) {
+    double d = logdens_gs(xj[i], g, s);
+    if (!R_finite(d)) return R_NegInf;
+    out += d;
+  }
+  return out;
+}
+
 // smallest scale keeping every observation of a cluster inside the support
 static inline double sigma_floor_one(const NumericVector& xj, double g){
   if (g >= 0.0) return 0.0;
@@ -295,6 +308,21 @@ static double aug_value(ListOf<NumericVector> X, const NumericVector& g, const N
 // The per-cluster solver is factored out because the post-fusion refit further
 // below needs the same 1-d problem one cluster at a time. Returning s_in when the
 // Newton iteration fails reproduces the previous "leave sg[j] alone" behaviour.
+//
+// The iteration is an ASCENT and not a bare Newton on the score (2026-09-17).
+// The score of the scale is nearly flat far out in the tail, so on a heavy-tailed
+// sample a single Newton step can land orders of magnitude above the maximum and
+// the iteration then stays there: the step from that point is small, the
+// feasibility guard is satisfied, and a value with no likelihood meaning is
+// returned as the MLE. It surfaced in the Monte = 1000 run of Section 5, where
+// four group refits out of 1.1 million cluster-replicates came back with sigma
+// near 1e7 and gamma at the edge of its search region, at a likelihood BELOW the
+// one they started from -- for the worst of them, -1847 against -614 at the same
+// shape (_scratch/refit/monte1000/check_is_it_a_maximum.R). Carrying the
+// likelihood along and backtracking on any step that lowers it makes the
+// iteration monotone, which is the property the post-fusion refit below already
+// assumes it has. Where the Newton was converging this changes nothing: there
+// every full step raises the likelihood and is taken at t = 1 as before.
 static double sigma_mle_one(const NumericVector& xj, double gj, double s_in, int n_newton){
   int nj = xj.size();
   if(nj == 0) return s_in;
@@ -303,6 +331,22 @@ static double sigma_mle_one(const NumericVector& xj, double gj, double s_in, int
   // falls outside the fitted distribution and the likelihood is -Inf
   double floor_j = sigma_floor_one(xj, gj)*(1.0 + 1e-10) + 1e-12;
   if(s <= floor_j) s = floor_j*(1.0 + 1e-6) + 1e-9;
+
+  double ll = cluster_loglik(xj, gj, s);
+  if(!R_finite(ll)){
+    // The incoming value is unusable -- the cluster-wise pilot can return a
+    // negative scale on such a sample. Start from a moment-type value instead of
+    // giving up, so that the caller is not handed an infeasible profile.
+    double mean_x = 0.0;
+    for(int i = 0; i < nj; ++i) mean_x += xj[i];
+    mean_x /= (double)nj;
+    double s0 = (gj + 1.0)*mean_x;
+    if(!(s0 > floor_j)) s0 = floor_j*(1.0 + 1e-6) + 1e-9;
+    ll = cluster_loglik(xj, gj, s0);
+    if(!R_finite(ll)) return s_in;
+    s = s0;
+  }
+
   for(int it = 0; it < n_newton; it++){
     double d1 = 0.0, d2 = 0.0;
     if(std::fabs(gj) < 1e-10){
@@ -317,11 +361,34 @@ static double sigma_mle_one(const NumericVector& xj, double gj, double s_in, int
       }
     }
     if(std::fabs(d2) < 1e-12) break;
-    double step = d1/d2, s_new = s - step; int guard = 0;
-    while((s_new <= floor_j || !R_finite(s_new)) && guard < 60){ step *= 0.5; s_new = s - step; guard++; }
-    if(s_new <= floor_j || !R_finite(s_new)) break;
-    if(std::fabs(s_new - s) < 1e-10*std::max(1.0, s)){ s = s_new; break; }
-    s = s_new;
+
+    // d1 and d2 are derivatives of the NEGATIVE log-likelihood, so s - d1/d2 is
+    // the Newton step towards its minimum. Halve it until the step is feasible
+    // AND does not lower the likelihood.
+    //
+    // The comparison carries a tolerance rather than being exact. Close to the
+    // optimum a Newton step changes the likelihood by an amount at the level of
+    // round-off, and an exact test then rejects the last step for no reason: it
+    // was measured to move the estimate in the last digits on ordinary
+    // replicates, and through the criterion to a different partition on one of
+    // five. The tolerance is far below anything the guard is there to catch --
+    // the failures it exists for lose hundreds of log-likelihood units.
+    const double slack = 1e-10*(1.0 + std::fabs(ll));
+    double step = d1/d2;
+    bool moved = false, done = false;
+    for(int b = 0; b < 60; ++b){
+      double s_new = s - step;
+      if(s_new > floor_j && R_finite(s_new)){
+        double ll_new = cluster_loglik(xj, gj, s_new);
+        if(R_finite(ll_new) && ll_new >= ll - slack){
+          done = std::fabs(s_new - s) < 1e-10*std::max(1.0, s);
+          s = s_new; ll = ll_new; moved = true;
+          break;
+        }
+      }
+      step *= 0.5;
+    }
+    if(!moved || done) break;   // no uphill step of this form: already at the optimum
   }
   return (s > floor_j && R_finite(s)) ? s : s_in;
 }

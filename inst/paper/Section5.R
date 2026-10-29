@@ -273,9 +273,22 @@ for (m in 1:Monte) result_final[,,m] <- reps[[m]]
 
 
 saveRDS(result_final, file = "Simulation_S5.rds") #save as rds
-#Simulation <- readRDS("Simulation_S5.rds") #load from rds
-Simulation <- result_final
 
+## The figures are drawn by a function of their own so that they can be redrawn
+## from the saved array without running the simulation again: Monte = 1000 takes
+## over three hours and a change to an axis should not cost that.
+S5_figures(result_final, gamma, J)
+
+}
+
+
+## ---------------------------------------------------------------------------
+## Figure 1 and Figure 2 of Section 5, from a J x 12 x Monte array.
+##   Simulation : the array, as saved in Simulation_S5.rds
+##   gamma      : the true shape parameter of every cluster
+## ---------------------------------------------------------------------------
+S5_figures <- function(Simulation, gamma, J = dim(Simulation)[1])
+{
 BoxRes <- matrix(0,J,8)
 colnames(BoxRes) <- c(
 "ID",
@@ -399,11 +412,24 @@ theme(
 #Ratio of length of confidence interval
 
 len <- rowMeans(Simulation[,7,],na.rm=TRUE)
-lenCI =data.frame(ID=1:1100, len=len) 
+lenCI =data.frame(ID=1:J, len=len)
+
+## The view covers the 99th percentile of the clusters and always the reference
+## value 1, rather than the whole range of the data. The shape parameter is
+## fitted inside a bounded region and the return level depends on it
+## exponentially, so a sample carrying an excess far beyond the design can put a
+## cluster orders of magnitude above the rest and flatten the other 1099 into a
+## line. coord_cartesian clips the VIEW and keeps every point in the data, unlike
+## ylim, which would drop them silently. The number left off the scale is printed
+## and belongs in the caption.
+ytop <- max(1.1, quantile(lenCI$len, 0.99, names = FALSE))
+off  <- sum(lenCI$len > ytop)
+if (off > 0) cat(sprintf("Figure 2, right panel: %d of %d clusters above %.2f (max %.4g)\n",
+                         off, J, ytop, max(lenCI$len)))
 
 g4 <- ggplot(data=lenCI)+
 geom_point(aes(x=ID,y=len))+
- ylim(min(lenCI$len),max(lenCI$len,1))+
+ coord_cartesian(ylim=c(min(lenCI$len), ytop))+
  xlab("ID of cluster")+
  ylab("Ratio of length of CI")+
   theme_bw()+

@@ -295,9 +295,19 @@ for (m in 1:Monte) result_final[,,m] <- reps[[m]]
 
 
 saveRDS(result_final, file = "Simulation_S12.rds") #save as rds
-#Simulation <- readRDS("Simulation_S12.rds") #load from rds
-Simulation <- result_final
 
+## The figures are drawn by a function of their own so that they can be redrawn
+## from the saved array without running the simulation again.
+S12_figures(result_final, gamma, J)
+
+}
+
+
+## ---------------------------------------------------------------------------
+## Figures 3 and 4 of Supplement S1.2, from a J x 12 x Monte array.
+## ---------------------------------------------------------------------------
+S12_figures <- function(Simulation, gamma, J = dim(Simulation)[1])
+{
 BoxRes <- matrix(0,J,8)
 colnames(BoxRes) <- c(
 "ID",
@@ -421,11 +431,17 @@ theme(
 #Ratio of length of confidence interval
 
 len <- rowMeans(Simulation[,7,],na.rm=TRUE)
-lenCI =data.frame(ID=1:1100, len=len) 
+lenCI =data.frame(ID=1:J, len=len)
+
+## The view is clipped; see the note in Section5.R.
+ytop <- max(1.1, quantile(lenCI$len, 0.99, names = FALSE))
+off  <- sum(lenCI$len > ytop)
+if (off > 0) cat(sprintf("SupFigure4, right panel: %d of %d clusters above %.2f (max %.4g)\n",
+                         off, J, ytop, max(lenCI$len)))
 
 g4 <- ggplot(data=lenCI)+
 geom_point(aes(x=ID,y=len))+
- ylim(min(lenCI$len),max(lenCI$len,1))+
+ coord_cartesian(ylim=c(min(lenCI$len), ytop))+
  xlab("ID of cluster")+
  ylab("Ratio of length of CI")+
   theme_bw()+
