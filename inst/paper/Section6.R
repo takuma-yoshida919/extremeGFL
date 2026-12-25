@@ -60,6 +60,7 @@
 ## the package -- see the README for what they have to contain.
 APP <- normalizePath(".", winslash = "/")
 library(extremeGFL)
+suppressPackageStartupMessages(library(igraph))  # the graph is built with it
 
 
 ApplicationSection6 <- function(cutoff = 0.76, lambda_num = 100, scad_a = 3.7,

@@ -12,10 +12,6 @@ args <- commandArgs(trailingOnly = TRUE)
 CUT <- if (length(args) >= 1) as.numeric(args[1]) else 0.76
 TAG <- sub("[.]", "_", format(CUT))
 
-TD <- "C:/Rtmp/appff"; dir.create(TD, showWarnings = FALSE, recursive = TRUE)
-Sys.setenv(TMPDIR = TD, TMP = TD, TEMP = TD)
-.libPaths(unique(c("C:/Users/Takuma/AppData/Local/R/win-library/4.6",
-                   "C:/Program Files/R/R-4.6.1/library", .libPaths())))
 source("app_common.R")
 suppressPackageStartupMessages({
   library(ggplot2); library(dplyr); library(knitr); library(patchwork)

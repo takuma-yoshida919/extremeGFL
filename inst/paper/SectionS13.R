@@ -44,23 +44,46 @@ set.seed(seed)
 w <- qnorm(0.95) #threshold  
 simu <- simu_data2(n,w,gamma,sigma,rho=rho,period=2*n)
 
-## The raw, UNSORTED matrix keeps the time alignment across clusters, which the
-## dependence-robust variance below needs. Sorting is only for the GPD fit, which
-## does not care about the order.
-DataTime <- simu$Data
 Data2 <- simu$Data
 
 #function "sim_data2" generates mixed model with Normal and GPD
 #threshold is set as qnorm(0.95)
 
 #Data set of threshold exceedances
+##
+## Two views of the same exceedances, as everywhere else in this package.
+##
+## X is the sorted excess of each cluster, which the GPD likelihood works on and
+## which does not care about the order.
+##
+## DataTime keeps the TIME ALIGNMENT that the dependence-robust variance needs:
+## the excess on a day the cluster exceeded, NA on a day it did not. The NA is
+## not a missing value, it is a structural zero -- gpd_sandwich_group gives such
+## a day no score and no information, which is right, because what makes two
+## clusters dependent is exceeding on the SAME day.
+##
+## This is the only setting in the paper with a threshold above zero. Section 5,
+## S1.1 and S1.2 all use a threshold of zero, so for them every observation is an
+## excess and simu$Data is already this matrix. Until 2026-10-29 this file passed
+## simu$Data too, which here is wrong twice over: the threshold is never
+## subtracted, and 95% of the 2400 rows of a cluster are not exceedances at all.
+## The sandwich then ran past its failure budget and fell back to the model-based
+## count over all 2400 rows, so a group of 20 clusters holding 2575 exceedances
+## was handed an effective sample size of 48000 rather than 1105 -- a factor of
+## 43. Since the shape term of the return-level interval is divided by it, the
+## interval was far too short wherever that term dominates, which is the
+## heavy-tailed clusters; they lost 0.086 of coverage while the light-tailed ones,
+## where the scale term carries half the variance, still gained.
+## Measured in _scratch/refit/check_s13_neff.R.
 X <- list()
-threshold <- rep(w,n)
+threshold <- rep(w,J)
+DataTime <- matrix(NA_real_, n, J)
 for(j in 1:J)
 {
-y <- sort(Data2[,j],decreasing=TRUE)
-k <- max(which(y>w)) #number of excess
-X[[j]] <- y[1:k]-w #threshold excess
+y <- Data2[,j]
+idx <- which(y>w) #the days this cluster exceeded
+X[[j]] <- sort(y[idx]-w, decreasing=TRUE) #threshold excess
+DataTime[idx,j] <- y[idx]-w
 }
 
 n0 <- lengths(X) #number of excess for each cluster
@@ -71,6 +94,40 @@ rl <- simu$rl #true return level with period
 marginal <- gpd_cluster(X)
 gamma_ini <- marginal[,1] #cluster-wise estimator of shape parameter
 sigma_ini <- marginal[,4] #cluster-wise estimator of scale parameter
+
+## Cluster-wise interval of the return level (corrected 2026-12-16).
+## gpd_cluster() sees only the excesses, so its own interval (marginal[,6:7]) is
+## that of the EXCESS with threshold 0, exceedance rate 1 and period 2n: it lacks
+## the threshold w and the variance of the exceedance rate. Section 5, S1.1 and
+## S1.2 use a threshold of 0 and every observation is an excess, so there the two
+## agree; here they do not. Until 2026-12-16 this file compared the GFL interval
+## with marginal[,6:7], which gave a cluster-wise coverage of 0.825 instead of
+## 0.837 and a length ratio of 0.662 instead of 0.659 (Monte = 1000).
+## The interval below is the GFL formula further down applied to a cluster on
+## its own (model-based n_j, no covariance term), so that the two methods differ
+## only in the estimates. It goes cluster by cluster because the cluster-wise fit
+## can return a shape of exactly 0, which needs the gamma = 0 branch.
+## Checked against _scratch/refit/monte1000/S13_threshold_sweep.R (m = 120).
+cw_ci <- matrix(NA_real_, J, 2)
+for(j in 1:J)
+{
+g <- gamma_ini[j]; s <- sigma_ini[j]; r <- n0[j]/n; hh <- 1e-06
+if(abs(g) > 1e-6){
+ f <- function(gg, rate) w + s/(gg*(gg+1))*((period*rate)^gg-1)
+ RLj <- f(g, r)
+ R_g <- (f(g+hh, r) - f(g-hh, r))/(2*hh)
+ R_s <- 1/(g*(g+1))*((period*r)^g-1)
+ R_w <- (f(g, r+hh) - f(g, r-hh))/(2*hh)
+ v <- R_g^2*(g+1)^2/n0[j] + s^2*R_s^2*max(2*g+1, 1e-03)/n0[j] + R_w^2*r*(1-r)/n
+}else{
+ RLj <- w + s*log(period*r)
+ R_s <- log(period*r)
+ R_w <- s/r
+ v <- s^2*R_s^2*max(2*g+1, 1e-03)/n0[j] + R_w^2*r*(1-r)/n
+}
+v <- max(v, 1e-12)
+cw_ci[j,] <- RLj + c(-1,1)*qnorm(0.975)*sqrt(v)
+}
 
 #Proposed Graph Fused Lasso (Rcpp code)
 ## lambda is on the scale of the unnormalised negative log-likelihood; see Section5.R.
@@ -169,11 +226,11 @@ result[,3] <- abs(gamma_ini-gamma)^2
 result[,4] <- abs(gamma_est-gamma)^2
 
 #Coverage of Confidence Interval of Return Level
-result[,5] <- ifelse((marginal[,6] < rl) & (marginal[,7] > rl),1,0)
+result[,5] <- ifelse((cw_ci[,1] < rl) & (cw_ci[,2] > rl),1,0)
 result[,6] <- ifelse((group[,2] < rl) & (group[,3] > rl),1,0)
 
 #Ratio of length of Confidence Interval
-result[,7] <- abs(group[,3] -group[,2])/abs(marginal[,7] -marginal[,6])
+result[,7] <- abs(group[,3] -group[,2])/abs(cw_ci[,2] -cw_ci[,1])
 
 #Convergence diagnostics for this replicate
 ## The ADMM has three ways out: Boyd's two-residual test, the grouping rule, or

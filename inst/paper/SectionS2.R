@@ -120,14 +120,17 @@ mrl_one <- function(x) {
              lower = m[2, ] - qnorm(1 - (1 - level) / 2) * m[3, ],
              upper = m[2, ] + qnorm(1 - (1 - level) / 2) * m[3, ])
 }
-mrl_plot <- function(df, site) {
+## x[n0 + 1] is the threshold used in the fit. It is taken from the sorted series
+## and not from df, whose rows start at rank mrl_k_min + 1.
+mrl_plot <- function(x, site) {
+  df <- mrl_one(x)
   ggplot(df) + geom_line(aes(x = Threshold, y = mrl)) +
     geom_line(aes(x = Threshold, y = lower), linetype = "dashed") +
     geom_line(aes(x = Threshold, y = upper), linetype = "dashed") +
-    geom_vline(xintercept = df$Threshold[n0], col = 2) +
+    geom_vline(xintercept = x[n0 + 1], col = 2) +
     theme_bw() + labs(x = "Threshold", y = "MRL", title = site) + big
 }
-mrl_plots <- Map(mrl_plot, lapply(DataList[area], mrl_one), area_name)
+mrl_plots <- Map(mrl_plot, DataList[area], area_name)
 
 pdf(file.path(out, "SupFigure7.pdf"), width = 15, height = 10)
 print(wrap_plots(c(list(g_sens), mrl_plots), ncol = 3, nrow = 3))

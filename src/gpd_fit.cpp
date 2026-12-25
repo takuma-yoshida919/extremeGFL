@@ -564,7 +564,7 @@ List gpd_cluster_opt(ListOf<NumericVector> X, int k_min=30, int k_max=500){
  }
  
  double Loss_opt=1000;
- int k_opt;
+ int k_opt = k_min; // stays here only if every loss is NaN
  for(int k=0; k<(k_max-k_min); k++){
   if(Loss(k,1)<Loss_opt){
    k_opt =k+k_min;
