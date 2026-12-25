@@ -4,14 +4,14 @@
 ## Objective: The threshold choice, the graph, the sensitivity of the analysis to
 ##            the cut-off, and the maps of the fitted shape and return level
 ## Results:
-# 1. SupFigure7.pdf   (S2.1) the choice of k, and the mean residual life plots
-# 2. SupFigure8.pdf   (S2.2) the thresholds
-# 3. SupFigure9_1.pdf, SupFigure9_2.pdf  (S2.3) tail dependence from two sites
+# 1. SupFigure8.pdf   (S2.1) the choice of k, and the mean residual life plots
+# 2. SupFigure9.pdf   (S2.2) the thresholds
+# 3. SupFigure10_1.pdf, SupFigure10_2.pdf  (S2.3) tail dependence from two sites
 # 4. TabSupCutoff.tex (S2.4) the cut-off and what it implies
-# 5. SupFigure10.pdf  (S2.5) the SCAD screening along the path, and group sizes
-# 6. SupFigure11_1.pdf, SupFigure11_2.pdf  (S2.5) the 50-year return level
-# 7. SupFigure12.pdf  (S2.5) the shift in the shape parameter
-# 8. SupFigure13.pdf  (S2.6) the homogeneity graph
+# 5. SupFigure11.pdf  (S2.5) the SCAD screening along the path, and group sizes
+# 6. SupFigure12_1.pdf, SupFigure12_2.pdf  (S2.5) the 50-year return level
+# 7. SupFigure13.pdf  (S2.5) the shift in the shape parameter
+# 8. SupFigure14.pdf  (S2.6) the homogeneity graph
 ##R version: R version 4.6.1
 ##R tools version: Rtools4.5
 ##----------
@@ -87,8 +87,7 @@ area_name <- c("Kagoshima", "Fukuoka", "Hiroshima", "Osaka", "Nagoya", "Tokyo",
                "Sendai", "Asahikawa")
 
 ## ======================================================== S2.1: the threshold
-## Neither panel involves the grouping: the threshold is chosen by a prior
-## analysis and this section only shows that k = 116 sits on a stable stretch.
+## Figure S8 checks the choice of k = 116 from the preliminary analysis.
 ## The full series of each site is needed here, not just the exceedances.
 DataList <- lapply(seq_len(J), function(j) sort(na.omit(Data[, j]), decreasing = TRUE))
 
@@ -98,7 +97,7 @@ k_sens <- gpd_cluster_opt(DataList, k_min = k_min, k_max = k_max)
 qq <- as.data.frame(k_sens$sensitivity)
 colnames(qq) <- c("k", "loss")
 
-big <- theme(plot.title = element_text(size = 25, face = "bold"),
+big <- theme(plot.title = element_text(size = 25),
              axis.title = element_text(size = 20),
              axis.text = element_text(size = 14),
              legend.title = element_text(size = 20),
@@ -111,10 +110,12 @@ g_sens <- ggplot(qq) + geom_line(aes(x = k, y = loss)) +
 
 ## the mean residual life plot of each named site
 mrl_one <- function(x) {
-  kk <- seq_len(mrl_k_max - mrl_k_min)
+  # Use the top k observations and the (k + 1)th largest value as the threshold.
+  kk <- seq.int(mrl_k_min, mrl_k_max - 1L)
   m <- vapply(kk, function(k) {
-    e <- x[1:(k + mrl_k_min)] - x[k + mrl_k_min]
-    c(x[k + mrl_k_min], mean(e), sd(e) / sqrt(k + mrl_k_min))
+    threshold <- x[k + 1L]
+    e <- x[seq_len(k)] - threshold
+    c(threshold, mean(e), sd(e) / sqrt(k))
   }, numeric(3))
   data.frame(Threshold = m[1, ], mrl = m[2, ],
              lower = m[2, ] - qnorm(1 - (1 - level) / 2) * m[3, ],
@@ -127,22 +128,22 @@ mrl_plot <- function(x, site) {
   ggplot(df) + geom_line(aes(x = Threshold, y = mrl)) +
     geom_line(aes(x = Threshold, y = lower), linetype = "dashed") +
     geom_line(aes(x = Threshold, y = upper), linetype = "dashed") +
-    geom_vline(xintercept = x[n0 + 1], col = 2) +
+    geom_vline(xintercept = x[n0 + 1], color = "red") +
     theme_bw() + labs(x = "Threshold", y = "MRL", title = site) + big
 }
 mrl_plots <- Map(mrl_plot, DataList[area], area_name)
 
-pdf(file.path(out, "SupFigure7.pdf"), width = 15, height = 10)
+pdf(file.path(out, "SupFigure8.pdf"), width = 15, height = 10)
 print(wrap_plots(c(list(g_sens), mrl_plots), ncol = 3, nrow = 3))
 dev.off()
-cat(sprintf("SupFigure7: k on [%d, %d], loss at k = %d is %.4f\n",
+cat(sprintf("SupFigure8: k on [%d, %d], loss at k = %d is %.4f\n",
             k_min, k_max, n0, qq$loss[which.min(abs(qq$k - n0))]))
 
 ## ======================================================== S2.2: the thresholds
-pdf(file.path(out, "SupFigure8.pdf"), width = 5, height = 5)
+pdf(file.path(out, "SupFigure9.pdf"), width = 5, height = 5)
 Heatmap(dat$threshold, lon, lat, dat$threshold, "Threshold", Legend = TRUE)
 dev.off()
-cat(sprintf("SupFigure8: threshold %.1f to %.1f mm (median %.1f)\n",
+cat(sprintf("SupFigure9: threshold %.1f to %.1f mm (median %.1f)\n",
             min(dat$threshold), max(dat$threshold), median(dat$threshold)))
 
 ## ==================================================== S2.3: the tail dependence
@@ -166,12 +167,12 @@ dep_of <- function(place) {
 for (i in 1:2) {
   place <- c(12, 688)[i]; nm <- c("Kagoshima", "Sendai")[i]
   v <- dep_of(place)
-  pdf(file.path(out, sprintf("SupFigure9_%d.pdf", i)), width = 5, height = 5)
+  pdf(file.path(out, sprintf("SupFigure10_%d.pdf", i)), width = 5, height = 5)
   Heatmap(v, lon, lat, v, "Asymptotic Dependence", TRUE)
   text(lon[place] + 3, lat[place], nm, pos = 4, offset = 0.5, cex = 1.5)
   arrows(lon[place] + 2.8, lat[place], lon[place], lat[place], lwd = 2, length = 0.1)
   dev.off()
-  cat(sprintf("SupFigure9_%d: %s, tail dependence %.4f to %.4f over the other %d sites\n",
+  cat(sprintf("SupFigure10_%d: %s, tail dependence %.4f to %.4f over the other %d sites\n",
               i, nm, min(v[-place]), max(v[-place]), J - 1))
 }
 
@@ -262,7 +263,7 @@ p_size <- ggplot(data.frame(size = sz[sz > 1]), aes(x = size)) +
   geom_histogram(binwidth = 1) +
   labs(x = "Size of a group (groups of one omitted)", y = "Count",
        title = "Sizes of the selected groups") + theme_bw(base_size = 14)
-pdf(file.path(out, "SupFigure10.pdf"), width = 13, height = 5.5)
+pdf(file.path(out, "SupFigure11.pdf"), width = 13, height = 5.5)
 print(p_screen | p_size); dev.off()
 cat(sprintf("\nSupFigure11: at the selected lambda, %.1f%% of edges at weight 0, %.1f%% at 1\n",
             100 * tab$w0[S$opt], 100 * tab$w1[S$opt]))
@@ -281,10 +282,10 @@ occ_eq <- table(cut(domr, seq(min(domr), max(domr), length.out = 21),
                     include.lowest = TRUE))
 cat(sprintf("SupFigure12: equal width would use %d of 20 bands, the fullest holding %.0f%%\n",
             sum(occ_eq > 0), 100 * max(occ_eq) / length(domr)))
-pdf(file.path(out, "SupFigure11_1.pdf"), width = 5, height = 5)
+pdf(file.path(out, "SupFigure12_1.pdf"), width = 5, height = 5)
 Heatmap(cw$RL, lon, lat, domr, "50-year Return Level (mm)", FALSE,
         breaks = br_r, digits = 0, open_top = TRUE); dev.off()
-pdf(file.path(out, "SupFigure11_2.pdf"), width = 5, height = 5)
+pdf(file.path(out, "SupFigure12_2.pdf"), width = 5, height = 5)
 Heatmap(gf$RL, lon, lat, domr, "50-year Return Level (mm)", TRUE,
         breaks = br_r, digits = 0, open_top = TRUE); dev.off()
 d_rl <- gf$RL - cw$RL
@@ -295,7 +296,7 @@ cat(sprintf("  grouped sites it rose at %.0f%% and fell at %.0f%%, so the direct
             100 * mean(d_rl[inA] > 0), 100 * mean(d_rl[inA] < 0)))
 
 ## SupFigure 13: how far the grouping moved the shape parameter
-pdf(file.path(out, "SupFigure12.pdf"), width = 5, height = 5)
+pdf(file.path(out, "SupFigure13.pdf"), width = 5, height = 5)
 Heatmap_diff(gamma_ini, fit$shape, lon, lat, "Difference"); dev.off()
 cat(sprintf("SupFigure13: mean |shift| %.4f; moved by more than 0.05 at %d sites, 0.1 at %d\n",
             mean(abs(fit$shape - gamma_ini)),
@@ -364,7 +365,7 @@ cat("  add information -- about a shape they have no reason to share.\n")
 outmark <- numeric(J)
 outmark[grpH[[ordH[1]]]] <- 1
 outmark[grpH[[ordH[2]]]] <- 2
-pdf(file.path(out, "SupFigure13.pdf"), width = 5, height = 5)
+pdf(file.path(out, "SupFigure14.pdf"), width = 5, height = 5)
 HeatmapMark(outmark, lon, lat, "Group", TRUE, mesh = "grey70"); dev.off()
 
 cat(sprintf("\nfiles written to %s\n", normalizePath(out, winslash = "/")))

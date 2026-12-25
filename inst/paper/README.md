@@ -12,7 +12,7 @@ These reproduce every figure and table of
 | `SectionS11.R`, `SectionS12.R`, `SectionS13.R` | Supplement S1.1–S1.3, SupFigure 1–6 |
 | `SectionS13_threshold.R` | `SimulationSectionS13Threshold()` — the sensitivity to the threshold in Supplement S1.3, `SupFigure6_threshold.pdf` |
 | `Section6.R` | `ApplicationSection6()` — the fit behind Section 6, and `app_final_<cutoff>.rds` |
-| `SectionS2.R` | `SupplementSection2()` — Supplement S2, SupFigure 7–13 and the cut-off table |
+| `SectionS2.R` | `SupplementSection2()` — Supplement S2, SupFigure 8–14 and the cut-off table |
 | `app_final_figures.R` | Figures 4 and 5, Table 1 |
 | `app_common.R`, `JapanMaps.R` | shared setup and the map drawing |
 

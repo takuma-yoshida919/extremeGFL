@@ -189,7 +189,7 @@ system.file("paper", package = "extremeGFL")   # where they are
 | `SectionS11.R`, `SectionS12.R`, `SectionS13.R` | Supplement S1.1–S1.3 |
 | `SectionS13_threshold.R` | the sensitivity to the threshold in Supplement S1.3 |
 | `Section6.R` | the fit behind Section 6 and Table 1 |
-| `SectionS2.R` | Supplement S2: SupFigure 7–13 and the cut-off table |
+| `SectionS2.R` | Supplement S2: SupFigure 8–14 and the cut-off table |
 | `app_final_figures.R`, `JapanMaps.R` | the maps of Section 6 |
 
 **The rainfall data is not included.** The application uses daily precipitation
